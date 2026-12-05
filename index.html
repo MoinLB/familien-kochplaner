@@ -1,0 +1,692 @@
+
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Familien-Kochplaner</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{
+ --blue:#315ee8;--bg:#f4f6fb;--card:#fff;
+ --text:#202943;--muted:#75809a;--line:#e7eaf1;
+ --green:#16865c;--red:#c94c4c;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:Arial,sans-serif}
+header{background:#fff;border-bottom:1px solid var(--line);padding:18px 24px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.brand{font-size:21px;font-weight:800;color:var(--blue)}
+main{max-width:1100px;margin:28px auto;padding:0 18px}
+h1{font-size:29px;margin:0 0 8px}
+h2{font-size:20px;margin:0 0 16px}
+h3{font-size:16px;margin:0 0 10px}
+p{line-height:1.5}
+.muted{color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:17px;padding:22px;margin:17px 0;box-shadow:0 4px 16px #17264a08}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:15px}
+input,textarea,select{width:100%;padding:12px 13px;border:1px solid #dce1eb;border-radius:10px;font-size:15px;margin:6px 0 13px;background:#fff;color:var(--text)}
+textarea{min-height:75px;resize:vertical}
+label{font-size:13px;font-weight:700;color:var(--muted)}
+button{border:0;border-radius:10px;padding:11px 16px;background:var(--blue);color:white;font-weight:700;font-size:14px;cursor:pointer;margin:4px 3px 4px 0}
+button.secondary{background:#edf1ff;color:var(--blue)}
+button.danger{background:#fff0f0;color:var(--red)}
+button:disabled{opacity:.5;cursor:wait}
+nav{display:flex;gap:7px;flex-wrap:wrap;margin:20px 0}
+nav button{background:#e9edfa;color:#4a5674}
+nav button.active{background:var(--blue);color:#fff}
+.page{display:none}
+.page.active{display:block}
+.hidden{display:none!important}
+.item{border:1px solid var(--line);border-radius:12px;padding:14px;margin:10px 0;background:#fff}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.pill{display:inline-block;background:#edf1ff;color:var(--blue);border-radius:30px;padding:5px 10px;font-size:12px;font-weight:700}
+.day{padding:15px 0;border-bottom:1px solid var(--line)}
+.day:last-child{border:0}
+.ingredient{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid var(--line)}
+#status{color:var(--red);white-space:pre-wrap}
+#login{max-width:440px;margin:65px auto}
+#login button{width:100%;padding:14px}
+.small{font-size:13px}
+footer{text-align:center;color:var(--muted);padding:30px}
+</style>
+</head>
+<body>
+
+<header>
+ <div class="brand">🍽️ Familien-Kochplaner</div>
+ <div id="userArea" class="hidden">
+  <span id="currentUser"></span>
+  <button class="secondary" onclick="logout()">Abmelden</button>
+ </div>
+</header>
+
+<main>
+<section id="login" class="card">
+ <h1>Willkommen!</h1>
+ <p class="muted">Meldet euch an und plant gemeinsam eure Mahlzeiten.</p>
+ <label>Familienmitglied</label>
+ <select id="username">
+  <option>Linus</option><option>Mika</option><option>Melina</option>
+  <option>Rike</option><option>Kai</option>
+ </select>
+ <label>Familienpasswort</label>
+ <input id="password" type="password" placeholder="Passwort">
+ <button id="loginButton" onclick="login()">Anmelden</button>
+ <p id="status"></p>
+</section>
+
+<section id="app" class="hidden">
+ <div class="row">
+  <div>
+   <h1>Hallo, <span id="welcome"></span>! 👋</h1>
+   <p class="muted">Was kochen wir als Nächstes?</p>
+  </div>
+  <span class="pill">Familienplanung</span>
+ </div>
+
+ <nav>
+  <button class="active" onclick="showPage('home',this)">Übersicht</button>
+  <button onclick="showPage('ideas',this)">Essensideen</button>
+  <button onclick="showPage('calendar',this)">Essensplan</button>
+  <button onclick="showPage('votes',this)">Abstimmung</button>
+  <button onclick="showPage('shopping',this)">Einkaufsliste</button>
+ </nav>
+
+ <section id="home" class="page active">
+  <div class="grid">
+   <div class="card">
+    <span class="pill">🍲 Sammlung</span>
+    <h2 id="mealCount">–</h2>
+    <p class="muted">Gespeicherte Essensideen</p>
+   </div>
+   <div class="card">
+    <span class="pill">📅 Planung</span>
+    <h2 id="planCount">–</h2>
+    <p class="muted">Geplante Mahlzeiten</p>
+   </div>
+  </div>
+  <div class="card">
+   <h2>Die nächsten Mahlzeiten</h2>
+   <div id="upcoming"></div>
+  </div>
+ </section>
+
+ <section id="ideas" class="page">
+  <div class="card">
+   <h2>Neue Essensidee hinzufügen</h2>
+   <label>Name des Gerichts</label>
+   <input id="mealTitle" placeholder="z. B. Spaghetti Bolognese">
+   <label>Beschreibung</label>
+   <textarea id="mealDescription" placeholder="Kurze Beschreibung ..."></textarea>
+   <label>Zutaten</label>
+   <p class="muted small">Jede Zutat in eine eigene Zeile. Optional-Zutaten kannst du mit optional: einleiten.</p>
+   <textarea id="mealIngredients" placeholder="500 g | Nudeln&#10;400 g | Tomaten&#10;optional:&#10;Parmesan&#10;Kräuter"></textarea>
+   <button onclick="addMeal()">+ Essensidee speichern</button>
+   <p id="ideaStatus" class="small"></p>
+  </div>
+  <div class="card">
+   <h2>Unsere freien Essensideen</h2>
+   <div id="mealList">Wird geladen ...</div>
+  </div>
+ </section>
+
+ <section id="calendar" class="page">
+  <div class="card">
+   <h2>Essen einplanen</h2>
+   <label>Datum</label>
+   <input type="date" id="planDate">
+   <label>Gericht auswählen</label>
+   <select id="planMeal"></select>
+   <label>Notiz (optional)</label>
+   <input id="planNote" placeholder="z. B. Papa kocht">
+   <button onclick="addPlan()">Essen einplanen</button>
+   <p id="planStatus" class="small"></p>
+  </div>
+  <div class="card">
+   <h2>Die nächsten 14 Tage</h2>
+   <div id="calendarList"></div>
+  </div>
+ </section>
+
+ <section id="votes" class="page">
+  <div class="card">
+   <h2>Familien-Abstimmung</h2>
+   <p class="muted">Stimmt ab, welches Gericht an welchem Tag passt.</p>
+   <label>Gericht</label>
+   <select id="voteMeal"></select>
+   <label>Datum</label>
+   <input type="date" id="voteDate">
+   <label>Deine Stimme</label>
+   <select id="voteChoice">
+    <option value="Ja">👍 Ja</option>
+    <option value="Vielleicht">🤔 Vielleicht</option>
+    <option value="Nein">👎 Nein</option>
+   </select>
+   <button onclick="castVote()">Stimme abgeben</button>
+   <p id="voteStatus" class="small"></p>
+  </div>
+  <div class="card">
+   <h2>Abstimmungen</h2>
+   <div id="voteList"></div>
+  </div>
+ </section>
+
+ <section id="shopping" class="page">
+  <div class="card">
+   <h2>🛒 Einkaufsliste</h2>
+   <p class="muted">Zutaten geplanter Gerichte werden hier gesammelt.</p>
+   <button class="secondary" onclick="loadShopping()">Liste aktualisieren</button>
+   <div id="shoppingList"></div>
+  </div>
+ </section>
+</section>
+</main>
+
+<footer>Familien-Kochplaner · Gemeinsam planen und kochen</footer>
+
+<script>
+const SUPABASE_URL="https://totpinylpukjukjtrrfs.supabase.co";
+const SUPABASE_KEY="sb_publishable_DS_7HCm4p4MrN1mUiCWoGQ_fSluAKIA";
+const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+
+let currentUser="";
+let meals=[];
+let plans=[];
+
+const $=id=>document.getElementById(id);
+
+const esc=value=>String(value??"").replace(/[&<>"']/g,c=>({
+ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+}[c]));
+
+const today=()=>{
+ const d=new Date();
+ return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+};
+
+const dateLabel=d=>new Date(d+"T12:00:00").toLocaleDateString("de-DE",{
+ weekday:"long",day:"2-digit",month:"2-digit",year:"numeric"
+});
+
+async function login(){
+ const button=$("loginButton");
+ $("status").textContent="Anmeldung läuft ...";
+ button.disabled=true;
+
+ try{
+  const username=$("username").value;
+  const password=$("password").value;
+
+  const {data,error}=await db.functions.invoke("smart-endpoint",{
+   body:{username,password}
+  });
+
+  if(error)throw error;
+  if(!data?.success||!data?.session)
+   throw new Error(data?.error||"Anmeldung fehlgeschlagen.");
+
+  const {error:sessionError}=await db.auth.setSession({
+   access_token:data.session.access_token,
+   refresh_token:data.session.refresh_token
+  });
+
+  if(sessionError)throw sessionError;
+
+  currentUser=username;
+  $("login").classList.add("hidden");
+  $("app").classList.remove("hidden");
+  $("userArea").classList.remove("hidden");
+  $("welcome").textContent=username;
+  $("currentUser").textContent="Angemeldet als "+username;
+
+  $("planDate").min=today();
+  $("voteDate").min=today();
+  $("planDate").value=today();
+  $("voteDate").value=today();
+
+  await refreshAll();
+
+ }catch(e){
+  $("status").textContent="Fehler: "+(e.message||"Anmeldung fehlgeschlagen.");
+ }finally{
+  button.disabled=false;
+ }
+}
+
+async function logout(){
+ await db.auth.signOut();
+ location.reload();
+}
+
+function showPage(id,button){
+ document.querySelectorAll(".page").forEach(p=>p.classList.remove("active"));
+ $(id).classList.add("active");
+
+ document.querySelectorAll("nav button").forEach(b=>b.classList.remove("active"));
+ button.classList.add("active");
+
+ if(id==="shopping")loadShopping();
+ if(id==="votes")loadVotes();
+}
+
+async function refreshAll(){
+ await loadMeals();
+ await loadPlans();
+ await loadVotes();
+ await loadShopping();
+}
+
+async function loadMeals(){
+ const {data,error}=await db.from("meal_ideas")
+  .select("*").order("created_at",{ascending:false});
+
+ if(error){
+  $("mealList").textContent="Fehler: "+error.message;
+  return;
+ }
+
+ meals=data||[];
+ $("mealCount").textContent=meals.length;
+
+ const {data:planned,error:planError}=await db.from("meal_calendar")
+  .select("meal_id").gte("planned_date",today());
+
+ if(planError){
+  $("mealList").textContent="Fehler: "+planError.message;
+  return;
+ }
+
+ const plannedIds=new Set((planned||[]).map(p=>p.meal_id));
+ const availableMeals=meals.filter(m=>!plannedIds.has(m.id));
+
+ $("mealList").innerHTML=availableMeals.length
+  ?availableMeals.map(m=>
+   `<div class="item">
+    <div class="row"><h3>${esc(m.title)}</h3>
+    <span class="pill">Essensidee</span></div>
+    <p class="muted">${esc(m.description||"Keine Beschreibung")}</p>
+    <button class="secondary" onclick="showIngredients('${m.id}')">Zutaten ansehen</button>
+    <button class="danger" onclick="deleteMeal('${m.id}')">Löschen</button>
+    <div id="ingredients-${m.id}"></div>
+   </div>`
+  ).join("")
+  :"Alle Essensideen sind bereits eingeplant.";
+
+ const options=availableMeals.map(m=>
+  `<option value="${m.id}">${esc(m.title)}</option>`
+ ).join("");
+
+ $("planMeal").innerHTML=options||
+  '<option value="">Keine freien Essensideen</option>';
+
+ $("voteMeal").innerHTML=meals.map(m=>
+  `<option value="${m.id}">${esc(m.title)}</option>`
+ ).join("")||'<option value="">Erst eine Essensidee anlegen</option>';
+}
+
+async function addMeal(){
+ const title=$("mealTitle").value.trim();
+ const description=$("mealDescription").value.trim();
+ const raw=$("mealIngredients").value.trim();
+
+ if(!title){
+  $("ideaStatus").textContent="Bitte einen Namen eingeben.";
+  return;
+ }
+
+ $("ideaStatus").textContent="Speichere ...";
+
+ const {data,error}=await db.from("meal_ideas").insert({
+  title,description,created_by:currentUser
+ }).select().single();
+
+ if(error){
+  $("ideaStatus").textContent="Fehler: "+error.message;
+  return;
+ }
+
+ const lines=raw.split("\n")
+  .map(x=>x.trim())
+  .filter(x=>x && !/^optional\s*:?$/i.test(x));
+
+ const ingredients=lines.map(line=>{
+  const parts=line.split("|");
+  return {
+   meal_id:data.id,
+   quantity:parts.length>1?parts[0].trim():"",
+   ingredient:parts.length>1?parts.slice(1).join("|").trim():parts[0].trim()
+  };
+ }).filter(x=>x.ingredient);
+
+ if(ingredients.length){
+  const result=await db.from("meal_ingredients_list").insert(ingredients);
+  if(result.error){
+   $("ideaStatus").textContent="Gericht gespeichert, aber Zutatenfehler: "+result.error.message;
+   await loadMeals();
+   return;
+  }
+ }
+
+ $("mealTitle").value="";
+ $("mealDescription").value="";
+ $("mealIngredients").value="";
+ $("ideaStatus").textContent="Essensidee erfolgreich gespeichert!";
+
+ await loadMeals();
+}
+
+async function showIngredients(id){
+ const area=$("ingredients-"+id);
+
+ if(area.dataset.loaded==="yes"){
+  area.innerHTML="";
+  area.dataset.loaded="no";
+  return;
+ }
+
+ const {data,error}=await db.from("meal_ingredients_list")
+  .select("*").eq("meal_id",id);
+
+ if(error){
+  area.textContent="Fehler: "+error.message;
+  return;
+ }
+
+ area.innerHTML=data?.length?data.map(x=>
+  `<div class="ingredient">
+   <span>${esc(x.ingredient)}</span>
+   <b>${esc(x.quantity)}</b>
+  </div>`
+ ).join(""):"Keine Zutaten eingetragen.";
+
+ area.dataset.loaded="yes";
+}
+
+async function deleteMeal(id){
+ if(!confirm("Diese Essensidee wirklich löschen?"))return;
+
+ const {error}=await db.from("meal_ideas").delete().eq("id",id);
+
+ if(error){
+  alert("Fehler: "+error.message);
+  return;
+ }
+
+ await loadMeals();
+}
+
+async function loadPlans(){
+ const {data,error}=await db.from("meal_calendar")
+  .select("*").gte("planned_date",today()).order("planned_date");
+
+ if(error){
+  $("calendarList").textContent="Fehler: "+error.message;
+  return;
+ }
+
+ plans=data||[];
+ $("planCount").textContent=plans.length;
+ renderCalendar();
+ renderUpcoming();
+}
+
+function renderCalendar(){
+ let html="";
+
+ for(let i=0;i<14;i++){
+  const d=new Date();
+  d.setDate(d.getDate()+i);
+
+  const date=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+  const entries=plans.filter(p=>p.planned_date===date);
+
+  html+=`<div class="day"><b>${esc(dateLabel(date))}</b>`;
+
+  if(entries.length){
+   entries.forEach(p=>{
+    const meal=meals.find(m=>m.id===p.meal_id);
+
+    html+=`<div class="item">
+     <div class="row">
+      <b>${esc(meal?.title||"Gericht")}</b>
+      <button class="danger" onclick="deletePlan('${p.id}')">Entfernen</button>
+     </div>
+     <span class="muted small">${esc(p.note||"")}</span>
+    </div>`;
+   });
+  }else{
+   html+=`<p class="muted small">Noch nichts geplant</p>`;
+  }
+
+  html+="</div>";
+ }
+
+ $("calendarList").innerHTML=html;
+}
+
+function renderUpcoming(){
+ const next=plans.slice(0,5);
+
+ $("upcoming").innerHTML=next.length?next.map(p=>{
+  const meal=meals.find(m=>m.id===p.meal_id);
+
+  return `<div class="day">
+   <b>${esc(dateLabel(p.planned_date))}</b><br>
+   ${esc(meal?.title||"Gericht")}
+  </div>`;
+ }).join(""):"Noch keine Mahlzeiten geplant.";
+}
+
+async function addPlan(){
+ const planned_date=$("planDate").value;
+ const meal_id=$("planMeal").value;
+
+ if(!planned_date||!meal_id){
+  $("planStatus").textContent="Bitte Datum und Gericht auswählen.";
+  return;
+ }
+
+ const {error}=await db.from("meal_calendar").insert({
+  planned_date,
+  meal_id,
+  note:$("planNote").value.trim()
+ });
+
+ if(error){
+  $("planStatus").textContent="Fehler: "+error.message;
+  return;
+ }
+
+ $("planNote").value="";
+ $("planStatus").textContent="Essen wurde eingeplant!";
+
+ await loadMeals();
+ await loadPlans();
+ await loadShopping();
+}
+
+async function deletePlan(id){
+ if(!confirm("Planung entfernen?"))return;
+
+ const {error}=await db.from("meal_calendar").delete().eq("id",id);
+
+ if(error){
+  alert("Fehler: "+error.message);
+  return;
+ }
+
+ await loadMeals();
+ await loadPlans();
+ await loadShopping();
+}
+
+async function castVote(){
+ const meal_id=$("voteMeal").value;
+ const suitable_date=$("voteDate").value;
+ const vote=$("voteChoice").value;
+
+ if(!meal_id||!suitable_date){
+  $("voteStatus").textContent="Bitte Gericht und Datum wählen.";
+  return;
+ }
+
+ const {data:existing,error:lookupError}=await db.from("meal_votes")
+  .select("id")
+  .eq("meal_id",meal_id)
+  .eq("suitable_date",suitable_date)
+  .eq("username",currentUser)
+  .maybeSingle();
+
+ if(lookupError){
+  $("voteStatus").textContent="Fehler: "+lookupError.message;
+  return;
+ }
+
+ let result;
+
+ if(existing){
+  result=await db.from("meal_votes").update({vote}).eq("id",existing.id);
+ }else{
+  result=await db.from("meal_votes").insert({
+   meal_id,suitable_date,username:currentUser,vote
+  });
+ }
+
+ if(result.error){
+  $("voteStatus").textContent="Fehler: "+result.error.message;
+  return;
+ }
+
+ $("voteStatus").textContent="Deine Stimme wurde gespeichert!";
+ await loadVotes();
+}
+
+async function loadVotes(){
+ const {data,error}=await db.from("meal_votes")
+  .select("*").order("suitable_date");
+
+ if(error){
+  $("voteList").textContent="Fehler: "+error.message;
+  return;
+ }
+
+ if(!data?.length){
+  $("voteList").textContent="Noch keine Stimmen abgegeben.";
+  return;
+ }
+
+ $("voteList").innerHTML=data.map(v=>{
+  const meal=meals.find(m=>m.id===v.meal_id);
+
+  return `<div class="item">
+   <b>${esc(meal?.title||"Gericht")}</b>
+   <p>${esc(dateLabel(v.suitable_date))} · ${esc(v.username)}: <b>${esc(v.vote)}</b></p>
+  </div>`;
+ }).join("");
+}
+
+async function loadShopping(){
+ const area=$("shoppingList");
+ area.textContent="Lade Einkaufsliste ...";
+
+ const {data:plansData,error:pError}=await db.from("meal_calendar")
+  .select("*").gte("planned_date",today()).order("planned_date");
+
+ if(pError){
+  area.textContent="Fehler beim Laden der Planung: "+pError.message;
+  return;
+ }
+
+ if(!plansData?.length){
+  area.textContent="Noch keine geplanten Essen.";
+  return;
+ }
+
+ const ids=[...new Set(plansData.map(p=>p.meal_id))];
+
+ const {data:ingredients,error:iError}=await db.from("meal_ingredients_list")
+  .select("*").in("meal_id",ids);
+
+ if(iError){
+  area.textContent="Fehler beim Laden der Zutaten: "+iError.message;
+  return;
+ }
+
+ const wanted=[];
+
+ for(const p of plansData){
+  for(const ing of (ingredients||[]).filter(x=>x.meal_id===p.meal_id)){
+   wanted.push({
+    ingredient:ing.ingredient,
+    quantity:ing.quantity||"",
+    planned_date:p.planned_date,
+    meal_id:p.meal_id
+   });
+  }
+ }
+
+ if(!wanted.length){
+  area.textContent="Für die geplanten Gerichte sind noch keine Zutaten eingetragen.";
+  return;
+ }
+
+ const {data:saved,error:sError}=await db.from("shopping_list")
+  .select("*").gte("planned_date",today());
+
+ if(sError){
+  area.textContent="Einkaufsliste kann nicht geladen werden: "+sError.message;
+  return;
+ }
+
+ const missing=wanted.filter(w=>!(saved||[]).some(s=>
+  s.meal_id===w.meal_id &&
+  s.planned_date===w.planned_date &&
+  s.ingredient===w.ingredient
+ ));
+
+ if(missing.length){
+  const {error:insertError}=await db.from("shopping_list").insert(
+   missing.map(x=>({...x,is_checked:false}))
+  );
+
+  if(insertError){
+   area.textContent="Fehler beim Speichern der Einkaufsliste: "+insertError.message;
+   return;
+  }
+ }
+
+ const {data:items,error}=await db.from("shopping_list")
+  .select("*").gte("planned_date",today()).order("planned_date");
+
+ if(error){
+  area.textContent="Fehler: "+error.message;
+  return;
+ }
+
+ area.innerHTML=items?.length?items.map(x=>{
+  const meal=meals.find(m=>m.id===x.meal_id);
+
+  return `<div class="item row">
+   <label style="display:flex;align-items:center;gap:10px;color:var(--text);font-size:15px">
+    <input type="checkbox" style="width:auto;margin:0"
+     ${x.is_checked?"checked":""}
+     onchange="toggleShopping('${x.id}',this.checked)">
+    <span>${esc(x.ingredient)} <span class="muted">${x.quantity?"("+esc(x.quantity)+")":""}</span></span>
+   </label>
+   <span class="muted small">${esc(dateLabel(x.planned_date))} · ${esc(meal?.title||"")}</span>
+  </div>`;
+ }).join(""):"Keine Zutaten vorhanden.";
+}
+
+async function toggleShopping(id,checked){
+ const {error}=await db.from("shopping_list")
+  .update({is_checked:checked}).eq("id",id);
+
+ if(error){
+  alert("Fehler beim Aktualisieren: "+error.message);
+  await loadShopping();
+ }
+}
+</script>
+</body>
+</html>
